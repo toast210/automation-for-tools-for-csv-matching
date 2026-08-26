@@ -1,0 +1,19 @@
+# ── Folders ───────────────────────────────────────────────────────────────
+input_folder: "./input"
+output_folder: "./output"
+archive_folder: "./archive"      # set to "" to disable archiving originals
+configs_folder: "./configs"      # per-file mapping/filter configs live here
+pending_folder: "./pending"      # per-file "needs mapping" lock/claim files
+logs_folder: "./logs"
+
+# ── Template export (optional, applies to every file) ───────────────────
+template:
+  enabled: true
+  name: "facebook"
+
+# ── Watcher behavior ─────────────────────────────────────────────────────
+# debounce_seconds: how long a file must sit untouched (unchanged mtime)
+#                    before it's considered stable enough to process
+# poll_interval_seconds: how often the automation loop scans input_folder
+debounce_seconds: 10
+poll_interval_seconds: 15
