@@ -72,42 +72,45 @@ def render_mapping_form(filename, entry):
             if col.strip().lower() == target:
                 default_index = i + 1
                 break
+        # key is namespaced per filename so switching files doesn't reuse
+        # a stale selection from a previously-mapped file's column list
         selected = st.selectbox(f"Source column for '{target}'", options,
-                                 index=default_index, key=f"map_{target}")
+                                 index=default_index, key=f"map_{filename}_{target}")
         if selected != "None":
             mapping[selected] = target
 
     st.subheader("2. Row filters (optional)")
     st.caption("Add rules to delete or keep rows based on a column's value.")
-    if "filter_rules" not in st.session_state:
-        st.session_state.filter_rules = []
+    filter_rules_key = f"filter_rules_{filename}"
+    if filter_rules_key not in st.session_state:
+        st.session_state[filter_rules_key] = []
 
-    with st.form("add_filter_form", clear_on_submit=True):
+    with st.form(f"add_filter_form_{filename}", clear_on_submit=True):
         fcol1, fcol2, fcol3, fcol4 = st.columns(4)
         with fcol1:
-            f_column = st.selectbox("Column", all_columns, key="new_filter_col")
+            f_column = st.selectbox("Column", all_columns, key=f"new_filter_col_{filename}")
         with fcol2:
-            f_operator = st.selectbox("Operator", OPERATORS, key="new_filter_op")
+            f_operator = st.selectbox("Operator", OPERATORS, key=f"new_filter_op_{filename}")
         with fcol3:
-            f_value = st.text_input("Value (if needed)", key="new_filter_val")
+            f_value = st.text_input("Value (if needed)", key=f"new_filter_val_{filename}")
         with fcol4:
-            f_action = st.selectbox("Action", ["delete", "keep"], key="new_filter_action")
+            f_action = st.selectbox("Action", ["delete", "keep"], key=f"new_filter_action_{filename}")
         add_rule = st.form_submit_button("Add rule")
         if add_rule:
-            st.session_state.filter_rules.append({
+            st.session_state[filter_rules_key].append({
                 "column": f_column, "operator": f_operator,
                 "value": f_value or None, "action": f_action,
             })
 
-    if st.session_state.filter_rules:
+    if st.session_state[filter_rules_key]:
         st.write("Current rules:")
-        for i, rule in enumerate(st.session_state.filter_rules):
+        for i, rule in enumerate(st.session_state[filter_rules_key]):
             rcol1, rcol2 = st.columns([5, 1])
             with rcol1:
                 st.code(f"{rule['action']} rows where {rule['column']} {rule['operator']} {rule['value'] or ''}")
             with rcol2:
-                if st.button("Remove", key=f"remove_rule_{i}"):
-                    st.session_state.filter_rules.pop(i)
+                if st.button("Remove", key=f"remove_rule_{filename}_{i}"):
+                    st.session_state[filter_rules_key].pop(i)
                     st.rerun()
 
     st.divider()
@@ -119,13 +122,13 @@ def render_mapping_form(filename, entry):
         file_config = {
             "source_columns_at_setup": all_columns,
             "column_mapping": mapping,
-            "row_filters": st.session_state.filter_rules,
+            "row_filters": st.session_state[filter_rules_key],
         }
         config_path = CONFIGS_FOLDER / f"{filename}.yaml"
         config_path.write_text(yaml.dump(file_config, sort_keys=False))
 
         pending.complete(PENDING_FOLDER, filename, st.session_state.user_name)
-        st.session_state.filter_rules = []
+        st.session_state[filter_rules_key] = []
         st.success(f"Saved. '{filename}' will be picked up on the next automation run.")
         st.balloons()
 
@@ -137,7 +140,21 @@ if requested_file:
     if entry is None:
         st.info("No pending mapping request found for this file (it may already be processed).")
     else:
-        success, entry, message = pending.claim(PENDING_FOLDER, requested_file, st.session_state.user_name)
+        # Streamlit reruns this whole script on every widget interaction
+        # (selecting a dropdown, typing, etc.) — so pending.claim() must
+        # only be called ONCE per file per session. If it ran on every
+        # rerun, the second rerun would see the file's own now-"in_progress"
+        # status and (without extra logic to recognize it's the same
+        # claimant) treat it as someone else holding it, making the form
+        # disappear the instant the user touched anything.
+        claim_state_key = f"claim_result_{requested_file}"
+        if claim_state_key not in st.session_state:
+            success, _, message = pending.claim(
+                PENDING_FOLDER, requested_file, st.session_state.user_name
+            )
+            st.session_state[claim_state_key] = (success, message)
+
+        success, message = st.session_state[claim_state_key]
         if not success:
             st.warning(message)
         else:
@@ -145,6 +162,10 @@ if requested_file:
             render_mapping_form(requested_file, entry)
 
     if st.button("⟵ Back to inbox"):
+        # Drop the cached claim result too, so reopening this file later
+        # (a fresh visit, not a leftover mid-form rerun) re-checks status
+        # from disk instead of trusting a stale in-session claim.
+        st.session_state.pop(f"claim_result_{requested_file}", None)
         st.query_params.clear()
         st.rerun()
 

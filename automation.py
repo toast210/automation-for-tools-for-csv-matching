@@ -83,7 +83,9 @@ def run_cycle(cfg):
     log_path = Path(cfg["logs_folder"]) / "processed_log.json"
     log = state.load_log(log_path)
 
-    files = [p for p in input_folder.iterdir() if p.is_file()]
+    valid_extensions = {".csv", ".xlsx", ".xls"}
+    files = [p for p in input_folder.iterdir()
+             if p.is_file() and p.suffix.lower() in valid_extensions]
     if not files:
         print("No files in input folder.")
         return
