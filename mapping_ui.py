@@ -78,7 +78,7 @@ def render_mapping_form(filename, entry):
                                  index=default_index, key=f"map_{filename}_{target}")
         if selected != "None":
             mapping[selected] = target
-
+    # for debug
     st.subheader("2. Row filters (optional)")
     st.caption("Add rules to delete or keep rows based on a column's value.")
     filter_rules_key = f"filter_rules_{filename}"
